@@ -1,0 +1,5 @@
+CREATE OR REPLACE FUNCTION public.store_study_key(q_id uuid, key_answer text, key_comment text) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $$ BEGIN IF NOT EXISTS(SELECT 1 FROM public.questions WHERE id=q_id AND user_id=auth.uid()) THEN RAISE EXCEPTION 'Questão não encontrada'; END IF; INSERT INTO public.question_keys(question_id,user_id,answer,comment) VALUES(q_id,auth.uid(),key_answer,key_comment) ON CONFLICT(question_id) DO UPDATE SET answer=EXCLUDED.answer,comment=EXCLUDED.comment WHERE question_keys.user_id=auth.uid(); END $$;
+REVOKE ALL ON FUNCTION public.store_study_key FROM PUBLIC,anon; GRANT EXECUTE ON FUNCTION public.store_study_key TO authenticated;
+DROP POLICY own_questions ON public.questions;
+CREATE POLICY own_questions ON public.questions TO authenticated USING(user_id=auth.uid()) WITH CHECK(user_id=auth.uid() AND EXISTS(SELECT 1 FROM public.pdf_imports i WHERE i.id=import_id AND i.user_id=auth.uid()));
+REVOKE INSERT,UPDATE ON public.question_keys FROM authenticated;

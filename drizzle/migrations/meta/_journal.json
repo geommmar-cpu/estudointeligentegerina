@@ -1,0 +1,27 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1795117287764,
+      "tag": "0000_study_platform",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1795117860233,
+      "tag": "0001_secure_question_import_keys",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795118184283,
+      "tag": "0002_preserve_separate_pdf_answer_keys",
+      "breakpoints": true
+    }
+  ]
+}

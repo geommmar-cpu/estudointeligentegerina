@@ -1,0 +1,1 @@
+ALTER TABLE public.pdf_imports ADD COLUMN answer_keys jsonb NOT NULL DEFAULT '[]';
