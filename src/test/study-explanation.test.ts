@@ -5,7 +5,10 @@ vi.mock('@lovable.dev/ai-gateway', () => ({ streamResponse: mocks.stream }));
 import { explainMistake } from '@/lib/study-explanation.server';
 
 const input = { statement: 'Quantas camadas tem o modelo OSI?', alternatives: [{ label: 'a', text: 'Quatro.' }, { label: 'b', text: 'Sete.' }], chosen: 'a', answer: 'b', originalComment: null };
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.stubEnv('ANTHROPIC_API_KEY', '');
+});
 describe('Comentário de um erro confirmado', () => {
   it('envia o enunciado, alternativas, escolha e gabarito confirmado para a IA', async () => {
     mocks.stream.mockResolvedValue((async function* () {

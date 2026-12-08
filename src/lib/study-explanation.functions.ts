@@ -19,13 +19,20 @@ export const explainAttempt = createServerFn({ method: 'POST' })
     if (key.error || !key.data?.answer) throw new Error('Não há gabarito confirmado para comentar.');
     const alternatives = z.array(z.object({ label: z.string(), text: z.string() })).parse(question.data.alternatives);
     const { explainMistake } = await import('./study-explanation.server');
+    const { AnthropicApiError } = await import('./ai/anthropic.server');
     const { GatewayError } = await import('@lovable.dev/ai-gateway');
     try {
       const comment = await explainMistake({ statement: question.data.statement, alternatives, chosen: attempt.data.chosen, answer: key.data.answer, originalComment: key.data.comment });
       return { ...comment, error: null };
     } catch (error) {
-      if (error instanceof GatewayError && [401, 402, 403, 404].includes(error.httpStatus ?? 0)) {
-        await context.supabase.from('ai_access_state').upsert({ user_id: context.userId, blocked: true, status: error.httpStatus ?? null, reason: 'Comentário de questão indisponível', updated_at: new Date().toISOString() });
+      const accessStatus =
+        error instanceof AnthropicApiError && error.isAccessError
+          ? error.status
+          : error instanceof GatewayError && [401, 402, 403, 404].includes(error.httpStatus ?? 0)
+            ? (error.httpStatus ?? null)
+            : null;
+      if (accessStatus !== null) {
+        await context.supabase.from('ai_access_state').upsert({ user_id: context.userId, blocked: true, status: accessStatus, reason: 'Comentário de questão indisponível', updated_at: new Date().toISOString() });
       }
       return { explanation: null, visual: null, error: 'Não foi possível gerar o comentário da IA agora. Sua resposta e o gabarito foram preservados.' };
     }
