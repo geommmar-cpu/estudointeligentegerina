@@ -20,6 +20,69 @@ export function studyRetrievalText(card: StudyContent): string {
   return [card.front, card.back].join('\n');
 }
 
+const LEXICAL_STOPWORDS = new Set([
+  'de', 'da', 'do', 'das', 'dos', 'em', 'no', 'na', 'nos', 'nas', 'para', 'com', 'sem', 'por', 'pelo', 'pela', 'pelos', 'pelas',
+  'que', 'se', 'ao', 'aos', 'seu', 'sua', 'seus', 'suas', 'ser', 'sao', 'foi', 'foram', 'esta', 'este', 'estes', 'estas',
+  'isso', 'esse', 'essa', 'esses', 'essas', 'como', 'mais', 'mas', 'tambem', 'nao', 'sobre', 'entre', 'quando', 'onde',
+  'qual', 'quais', 'quem', 'ja', 'ou', 'um', 'uma', 'uns', 'umas',
+]);
+
+function lexicalTokens(text: string): string[] {
+  return (text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().match(/[a-z0-9]+/g) ?? [])
+    .filter((token) => token.length >= 3 && !LEXICAL_STOPWORDS.has(token))
+    .map((token) => (token.length > 4 && token.endsWith('s') ? token.slice(0, -1) : token));
+}
+
+/**
+ * Candidatas por sobreposição lexical (TF-IDF) entre o texto bruto dos cards
+ * e enunciado+alternativas. Apenas amplia o conjunto candidato: a aceitação
+ * continua exigindo a conferência fundamentada (coveredMatches). Rótulos de
+ * catálogo (matéria/tópico/subtópico) nunca entram no cálculo.
+ */
+export function lexicalCandidateIds(cards: StudyContent[], questions: QuestionContent[], limit = 80): string[] {
+  if (!cards.length || !questions.length || limit <= 0) return [];
+  const termCounts = (text: string) => {
+    const counts = new Map<string, number>();
+    for (const token of lexicalTokens(text)) counts.set(token, (counts.get(token) ?? 0) + 1);
+    return counts;
+  };
+  const docCounts = questions.map((q) => termCounts([q.statement, ...q.alternatives.map((a) => a.text)].join(' ')));
+  const documentFrequency = new Map<string, number>();
+  docCounts.forEach((counts) => counts.forEach((_, term) => documentFrequency.set(term, (documentFrequency.get(term) ?? 0) + 1)));
+  const idf = (term: string) => Math.log(1 + questions.length / (1 + (documentFrequency.get(term) ?? 0)));
+  const weight = (term: string, count: number) => (1 + Math.log(count)) * idf(term);
+  const inverted = new Map<string, number[]>();
+  docCounts.forEach((counts, index) => counts.forEach((_, term) => {
+    const posting = inverted.get(term);
+    if (posting) posting.push(index); else inverted.set(term, [index]);
+  }));
+  const docNorms = docCounts.map((counts) => Math.sqrt([...counts.entries()].reduce((sum, [term, count]) => sum + weight(term, count) ** 2, 0)));
+
+  const best = new Map<string, number>();
+  for (const card of cards) {
+    const counts = termCounts(studyRetrievalText(card));
+    if (!counts.size) continue;
+    const cardNorm = Math.sqrt([...counts.entries()].reduce((sum, [term, count]) => sum + weight(term, count) ** 2, 0));
+    if (!cardNorm) continue;
+    const dots = new Map<number, number>();
+    counts.forEach((count, term) => {
+      for (const index of inverted.get(term) ?? []) {
+        const docCount = docCounts[index]?.get(term) ?? 0;
+        if (docCount) dots.set(index, (dots.get(index) ?? 0) + weight(term, count) * weight(term, docCount));
+      }
+    });
+    const scored = [...dots.entries()]
+      .map(([index, dot]) => ({ question: questions[index], score: docNorms[index] ? dot / (cardNorm * docNorms[index]) : 0 }))
+      .filter((entry): entry is { question: QuestionContent; score: number } => !!entry.question && entry.score > 0)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 30);
+    for (const entry of scored) {
+      if (entry.score > (best.get(entry.question.id) ?? 0)) best.set(entry.question.id, entry.score);
+    }
+  }
+  return [...best.entries()].sort((a, b) => b[1] - a[1]).slice(0, limit).map(([id]) => id);
+}
+
 export const coveredMatchSchema = z.object({
   id: z.string(),
   level: z.enum(['Direta', 'Relacionada', 'Contextual', 'Sem relação']),

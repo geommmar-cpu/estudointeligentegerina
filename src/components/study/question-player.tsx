@@ -1,4 +1,5 @@
-import { ArrowRight, BookX, Check, FileText, Star, Trash2 } from 'lucide-react';
+import { useEffect } from 'react';
+import { ArrowLeft, ArrowRight, BookX, Check, FileText, Star, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import type { Match, Question } from '@/lib/study';
 import type { StudyVisual } from '@/lib/study-explanation';
@@ -18,14 +19,25 @@ type Props = {
   onChoose: (label: string) => void;
   onAnswer: () => void;
   onNext: () => void;
+  onPrevious?: (() => void) | undefined;
   onFavorite: () => void;
   onAddError: () => void;
   onRemoveError: (() => void) | undefined;
   onPdf: () => void;
 };
 
-export function QuestionPlayer({ question: q, position, total, chosen, result, busy, exam, match, onChoose, onAnswer, onNext, onFavorite, onAddError, onRemoveError, onPdf }: Props) {
+export function QuestionPlayer({ question: q, position, total, chosen, result, busy, exam, match, onChoose, onAnswer, onNext, onPrevious, onFavorite, onAddError, onRemoveError, onPdf }: Props) {
   const alternatives = q.alternatives as { label: string; text: string }[];
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target && (/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) || target.isContentEditable)) return;
+      if (event.key === 'ArrowLeft' && onPrevious && position > 1 && !busy) { event.preventDefault(); onPrevious(); }
+      if (event.key === 'ArrowRight' && !busy && (result || !exam) && position < total) { event.preventDefault(); onNext(); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onPrevious, onNext, position, total, busy, result, exam]);
   return <div className="solve-layout" aria-label="Questão atual">
     <div className="player-top">
       <div className="player-count"><span className="player-number">{position}</span><span>de {total} questões</span></div>
@@ -71,9 +83,13 @@ export function QuestionPlayer({ question: q, position, total, chosen, result, b
       {match && <p><strong>Relação com seus flashcards:</strong> {match.reason}</p>}
     </div>}
     <div className="solve-actions items-center">
+      <Button variant="outline" disabled={!onPrevious || position <= 1 || busy} onClick={onPrevious}><ArrowLeft />Anterior</Button>
       <span className="text-xs text-muted-foreground">Questão {q.number || '—'} · página {q.page} · arquivo original preservado</span>
       {result ? <Button disabled={busy} onClick={onNext}>{position < total ? 'Próxima questão' : 'Concluir sessão'}<ArrowRight /></Button>
-        : <Button disabled={!chosen || busy} onClick={onAnswer}><Check />{busy ? 'Registrando...' : exam ? 'Registrar e avançar' : 'Responder'}</Button>}
+        : <div className="flex flex-wrap gap-2">
+            <Button disabled={!chosen || busy} onClick={onAnswer}><Check />{busy ? 'Registrando...' : exam ? 'Registrar e avançar' : 'Responder'}</Button>
+            {!exam && position < total && <Button variant="outline" disabled={busy} onClick={onNext}>Pular questão<ArrowRight /></Button>}
+          </div>}
     </div>
   </div>;
 }

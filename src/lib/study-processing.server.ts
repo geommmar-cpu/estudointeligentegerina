@@ -24,7 +24,7 @@ import {
   fingerprint,
   type Match,
 } from './study';
-import { studyContent, questionContent, coveredMatches } from './study-relevance';
+import { studyContent, questionContent, coveredMatches, lexicalCandidateIds, type QuestionContent } from './study-relevance';
 import { embedStudyContent, rankStudyQuestions } from './study-search.server';
 
 class ProcessingError extends Error {
@@ -370,17 +370,37 @@ export async function handleProcessing(request: Request) {
           const options = { signal: request.signal };
           send({ type: 'progress', message: 'Lendo o conteúdo dos seus flashcards' });
 
-          const vectors = await embedStudyContent(contents, options);
           const candidateIds = new Set<string>();
-          for (const v of vectors) {
-            request.signal.throwIfAborted();
-            const match = await db.rpc('match_study_questions', {
-              query_embedding: JSON.stringify(v),
-              match_count: Math.min(200, data.count * 4),
-            });
-            if (match.error) throw new Error(match.error.message);
-            match.data.forEach((q) => candidateIds.add(q.question_id));
+          try {
+            const vectors = await embedStudyContent(contents, options);
+            for (const v of vectors) {
+              request.signal.throwIfAborted();
+              const match = await db.rpc('match_study_questions', {
+                query_embedding: JSON.stringify(v),
+                match_count: Math.min(200, data.count * 4),
+              });
+              if (match.error) throw new Error(match.error.message);
+              match.data.forEach((q) => candidateIds.add(q.question_id));
+            }
+          } catch (error) {
+            // Cota/chave de embeddings indisponível: a busca lexical abaixo
+            // mantém a função utilizável; a conferência continua fundamentada.
+            if (!(error instanceof EmbeddingProviderError)) throw error;
+            send({ type: 'progress', message: 'Busca vetorial indisponível agora; buscando por termos nos enunciados e alternativas.' });
           }
+
+          send({ type: 'progress', message: 'Procurando questões pelos termos dos flashcards' });
+          const lexicalDocs: QuestionContent[] = [];
+          for (let from = 0; ; from += 1000) {
+            request.signal.throwIfAborted();
+            const all = await db.from('questions').select('id,statement,alternatives').range(from, from + 999);
+            if (all.error) throw new Error(all.error.message);
+            for (const row of all.data) {
+              try { lexicalDocs.push(questionContent(row)); } catch { /* questão malformada fora do índice lexical */ }
+            }
+            if (all.data.length < 1000) break;
+          }
+          for (const id of lexicalCandidateIds(contents, lexicalDocs, Math.max(80, data.count * 2))) candidateIds.add(id);
 
           const ids = Array.from(candidateIds);
           let matches: Match[] = [];

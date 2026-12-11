@@ -51,10 +51,39 @@ describe('Uma questão por vez', () => {
     expect(screen.getByRole('button', { name: 'Responder' })).toBeDisabled();
     expect(mocks.answer).toHaveBeenCalledTimes(1);
   });
-  it('não disponibiliza avanço antes de responder', () => {
+  it('permite pular sem responder no banco, sem registrar tentativa', () => {
     open();
-    fireEvent.click(screen.getByRole('button', { name: 'A 5 e 7.' }));
+    expect(screen.getByRole('button', { name: /Anterior/ })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Pular questão' }));
+    expect(screen.getByText(second.statement)).toBeInTheDocument();
+    expect(mocks.answer).not.toHaveBeenCalled();
+  });
+  it('volta à questão anterior com a resposta já registrada, sem repetir a tentativa', async () => {
+    open();
+    fireEvent.click(screen.getByRole('button', { name: 'C 7 e 5.' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Responder' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Próxima questão' }));
+    expect(screen.getByText(second.statement)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Anterior/ }));
+    expect(screen.getByText(first.statement)).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(/Você acertou/);
+    expect(mocks.answer).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Próxima questão' }));
+    expect(screen.getByText(second.statement)).toBeInTheDocument();
+    expect(mocks.answer).toHaveBeenCalledTimes(1);
+  });
+  it('não permite pular sem responder no simulado', () => {
+    open('exam');
+    fireEvent.click(screen.getByRole('button', { name: 'Iniciar simulado' }));
     expect(screen.queryByRole('button', { name: 'Próxima questão' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Pular questão' })).not.toBeInTheDocument();
+  });
+  it('navega pelas setas do teclado no banco de questões', () => {
+    open();
+    fireEvent.keyDown(document.body, { key: 'ArrowRight' });
+    expect(screen.getByText(second.statement)).toBeInTheDocument();
+    fireEvent.keyDown(document.body, { key: 'ArrowLeft' });
+    expect(screen.getByText(first.statement)).toBeInTheDocument();
     expect(mocks.answer).not.toHaveBeenCalled();
   });
   it('continua após uma sessão isolada quando outras questões compatíveis estão disponíveis', async () => {
