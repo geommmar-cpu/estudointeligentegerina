@@ -1,9 +1,9 @@
 import { z } from 'zod';
 
 export const DEFAULT_GEMINI_MODELS = {
-  extraction: 'gemini-2.5-flash',
-  search: 'gemini-2.5-flash',
-  explanation: 'gemini-2.5-flash',
+  extraction: 'gemini-3.5-flash',
+  search: 'gemini-3.5-flash',
+  explanation: 'gemini-3.1-flash-lite',
 } as const;
 
 export type GeminiTask = keyof typeof DEFAULT_GEMINI_MODELS;
@@ -105,6 +105,26 @@ type GeminiResponseBody = {
 
 type GeminiPart = { text: string } | { inlineData: { mimeType: string; data: string } };
 
+/** Gemini's responseSchema rejects `additionalProperties` (and similar JSON-Schema-only keys). */
+function sanitizeGeminiSchema(schema: Record<string, unknown>): Record<string, unknown> {
+  const cleaned: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(schema)) {
+    if (key === 'additionalProperties') continue;
+    if (Array.isArray(value)) {
+      cleaned[key] = value.map((item) =>
+        item && typeof item === 'object' && !Array.isArray(item)
+          ? sanitizeGeminiSchema(item as Record<string, unknown>)
+          : item,
+      );
+    } else if (value && typeof value === 'object') {
+      cleaned[key] = sanitizeGeminiSchema(value as Record<string, unknown>);
+    } else {
+      cleaned[key] = value;
+    }
+  }
+  return cleaned;
+}
+
 function toGeminiParts(message: GeminiMessage): GeminiPart[] {
   if (typeof message.content === 'string') return [{ text: message.content }];
   return message.content.flatMap((part): GeminiPart[] =>
@@ -159,7 +179,7 @@ export async function callGeminiStructured<S extends z.ZodTypeAny>(params: {
           })),
           generationConfig: {
             responseMimeType: 'application/json',
-            responseSchema: params.jsonSchema,
+            responseSchema: sanitizeGeminiSchema(params.jsonSchema),
             maxOutputTokens: maxTokens,
             ...(thinkingBudget !== undefined ? { thinkingConfig: { thinkingBudget } } : {}),
           },

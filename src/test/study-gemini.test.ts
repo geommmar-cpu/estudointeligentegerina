@@ -47,8 +47,9 @@ describe('Adaptador Gemini', () => {
     });
   });
 
-  it('usa modelo padrão gemini-2.5-flash e permite override por tarefa', () => {
-    expect(getGeminiModel('extraction')).toBe('gemini-2.5-flash');
+  it('usa modelos padrão gemini-3.5-flash/lite e permite override por tarefa', () => {
+    expect(getGeminiModel('extraction')).toBe('gemini-3.5-flash');
+    expect(getGeminiModel('explanation')).toBe('gemini-3.1-flash-lite');
     vi.stubEnv('GEMINI_EXPLANATION_MODEL', 'gemini-2.5-pro');
     expect(getGeminiModel('explanation')).toBe('gemini-2.5-pro');
   });
@@ -72,11 +73,12 @@ describe('Adaptador Gemini', () => {
     expect(result).toEqual({ explanation: 'Gabarito B.', visual: null });
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0]!;
-    expect(String(url)).toContain('models/gemini-2.5-flash:generateContent');
+    expect(String(url)).toContain('models/gemini-3.1-flash-lite:generateContent');
     expect(init?.headers).toMatchObject({ 'x-goog-api-key': 'gemini-test-key' });
     const body = JSON.parse(String(init?.body));
     expect(body.generationConfig.responseMimeType).toBe('application/json');
     expect(body.generationConfig.responseSchema).toBeDefined();
+    expect(JSON.stringify(body.generationConfig.responseSchema)).not.toContain('additionalProperties');
     expect(body.systemInstruction.parts[0].text).toContain('professor de concursos');
   });
 
