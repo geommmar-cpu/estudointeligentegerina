@@ -48,9 +48,13 @@ export function QuestionPlayer({ question: q, position, total, chosen, result, b
     </div>
     <div className="question-statement break-words">{q.statement}</div>
     <div className="alternatives" role="group" aria-label="Alternativas">
-      {alternatives.map(a => <Button key={a.label} variant="outline" aria-pressed={chosen === a.label} disabled={!!result || busy}
-        className={`alternative ${chosen === a.label ? 'selected' : ''} ${result?.answer === a.label ? 'correct' : ''} ${result?.correct === false && chosen === a.label ? 'incorrect' : ''}`}
-        onClick={() => onChoose(a.label)}><span className="letter">{a.label}</span><span className="min-w-0 break-words">{a.text}</span></Button>)}
+      {alternatives.map(a => {
+        // Certo/Errado questions store label == text (e.g. "Certo"/"Certo"): show it once, no letter badge.
+        const duplicated = a.label.trim().toLowerCase() === a.text.trim().toLowerCase();
+        return <Button key={a.label} variant="outline" aria-pressed={chosen === a.label} disabled={!!result || busy}
+          className={`alternative ${duplicated ? 'binary' : ''} ${chosen === a.label ? 'selected' : ''} ${result?.answer === a.label ? 'correct' : ''} ${result?.correct === false && chosen === a.label ? 'incorrect' : ''}`}
+          onClick={() => onChoose(a.label)}>{!duplicated && <span className="letter">{a.label}</span>}<span className="min-w-0 break-words">{a.text}</span></Button>;
+      })}
     </div>
     {result && <div className={`answer-result readable-result ${result.correct === false ? 'wrong' : ''}`} role="status">
       <h3>{result.correct === true ? 'Você acertou!' : result.correct === false ? 'Ainda há algo para revisar.' : 'Resposta registrada · questão sem gabarito'}</h3>
