@@ -17,8 +17,8 @@ Isto **não** significa que a migração está concluída em um ambiente novo. C
 ## Requisitos
 
 - Bun recomendado, usando `bun.lock`. Este ambiente tem Node.js 24; como Bun não está no PATH, `npx --yes bun ...` também funciona.
-- PostgreSQL com extensão `vector`, Supabase Auth e Storage compatíveis; ou Lovable Cloud conectado.
-- Projeto Lovable Cloud / Supabase com migrações aplicadas e bucket privado `study-pdfs`.
+- PostgreSQL com extensão `vector`, Supabase Auth e Storage compatíveis (projeto Supabase próprio).
+- Projeto Supabase com migrações aplicadas e bucket privado `study-pdfs`.
 - Chave pública **publishable** do Supabase; nunca chave `service_role` no navegador.
 - `GEMINI_API_KEY` somente no servidor para todos os recursos de IA (extração de PDF, ranking semântico, explicações e embeddings de 3072 dimensões); não coloque segredo em `.env` versionado.
 
@@ -46,22 +46,22 @@ Veja `.env.example`. Resumo:
 | `SUPABASE_PUBLISHABLE_KEY`                             | servidor                | sim                                                              | cliente servidor sob permissões do usuário                      |
 | `SUPABASE_SERVICE_ROLE_KEY`                            | servidor                | sim neste código para leitura server-only de `question_keys`     | cliente privilegiado; nunca `VITE_*`, nunca browser, nunca logs |
 | `GEMINI_API_KEY`                                       | servidor                | sim para `/api/study`, extração, busca, embeddings e explicações | Google Gemini (modelos `GEMINI_*_MODEL` opcionais)              |
-| `LOVABLE_DB_MIGRATION_URL`                             | servidor/local migração | só para Drizzle em banco próprio                                 | não usar em produção sem backup e autorização                   |
-| `LOVABLE_CRON_SECRET` / `LOVABLE_CRON_SECRET_PREVIOUS` | servidor                | opcional quando usar `authenticateCronRequest`                   | segredo Bearer para cron                                        |
+| `DB_MIGRATION_URL`                             | servidor/local migração | só para Drizzle em banco próprio                                 | não usar em produção sem backup e autorização                   |
+| `CRON_SECRET` / `CRON_SECRET_PREVIOUS` | servidor                | opcional quando usar `authenticateCronRequest`                   | segredo Bearer para cron                                        |
 
-`VITE_*` são embutidas no build público. Segredos privados não podem usar prefixo `VITE_`. `drizzle.config.ts` lê `LOVABLE_DB_MIGRATION_URL`; não é variável necessária para rodar o app.
+`VITE_*` são embutidas no build público. Segredos privados não podem usar prefixo `VITE_`. `drizzle.config.ts` lê `DB_MIGRATION_URL`; não é variável necessária para rodar o app.
 
 ## Banco e Storage
 
-1. Faça backup validado antes de qualquer migração em dado existente. **Não reaplique migrações no banco atual do Lovable Cloud.**
+1. Faça backup validado antes de qualquer migração em dado existente. **Não reaplique migrações em banco existente sem backup.**
 2. Em banco novo independente, aplique em ordem:
    - `drizzle/migrations/0000_study_platform.sql`
    - `drizzle/migrations/0001_secure_question_import_keys.sql`
    - `drizzle/migrations/0002_preserve_separate_pdf_answer_keys.sql`
 3. Confirme `CREATE EXTENSION vector` em `extensions`, tabelas, RLS, funções `answer_study_question`, `store_study_key`, `match_study_questions`, grants e `halfvec` HNSW. Não edite `drizzle/` manualmente; alterações de schema devem ir pela infraestrutura responsável.
 4. Crie bucket privado `study-pdfs`; arquivos ficam sob `<user_id>/...`, com políticas por proprietário. URLs de PDF são temporárias. Limite atual de arquivo: 50 MB.
-5. Em Lovable Cloud, peça ao provedor que aplique schema/bucket/segredos. `SUPABASE_SERVICE_ROLE_KEY` e `LOVABLE_DB_MIGRATION_URL` não são exportáveis pelo Lovable Cloud; não invente credenciais nem contorne RLS. Se não houver acesso necessário, mantenha operação no app hospedado ou use backend independente autorizado.
-6. Configure retorno de login local/produção. Cadastro anônimo e confirmação automática de e-mail não são habilitados por este código. Google/Lovable só aparecem quando provedores estão configurados.
+5. Aplique schema/bucket/segredos diretamente no seu projeto Supabase (SQL Editor ou CLI). Nunca contorne RLS nem invente credenciais.
+6. Configure retorno de login local/produção (URLs da Vercel) no Supabase Auth. Cadastro anônimo e confirmação automática de e-mail não são habilitados por este código. O login com Google só aparece quando o provedor Google está configurado no Supabase Auth.
 
 ## Executar
 
@@ -85,13 +85,13 @@ Scripts também existem como `bun run test`, `bun run lint`, `bun run format`, `
 
 ## Produção
 
-Build gera `.output`; target atual é **Cloudflare Worker / Nitro `cloudflare-module`**, não necessariamente servidor Node convencional. Use o deploy da plataforma ou `npx nitro deploy --prebuilt` conforme ambiente. Não adicione compressão no app; hospedagem comprime. Não exponha `node:*`, `client.server`, `study-processing.server` ou chaves no bundle. Confirme variáveis no ambiente do Worker e teste produção no target escolhido. `vite preview` local não substitui teste do Worker.
+Build gera `.vercel/output` (Nitro preset `vercel`, fixado em `vite.config.ts`). O deploy é pela **Vercel**, conectado ao repositório GitHub: push na `main` publica automaticamente; ou `npx vercel --prod` com o CLI. Não adicione compressão no app; a Vercel comprime. Não exponha `node:*`, `client.server`, `study-processing.server` ou chaves no bundle. Configure todas as variáveis de `.env.example` no painel da Vercel (Production) e teste em produção após o deploy.
 
 ## Pendências reais
 
 Código marcado no roadmap como concluído não valida dados reais neste pacote. Ainda é necessário:
 
-- credenciais reais, projeto Supabase/Lovable conectado, bucket e schema confirmados;
+- credenciais reais, projeto Supabase conectado, bucket e schema confirmados;
 - `GEMINI_API_KEY` válida e modelos Gemini realmente disponíveis para a chave, sem inventar nomes/dimensões;
 - backup validado e restauração isolada de tabelas, vetores, gabaritos, PDFs, contas e storage antes de apontar produção;
 - verificação manual login/recuperação, isolamento entre dois usuários, PDF real, questão entre páginas, gabarito no final, questão anulada, retomada sem duplicatas, falha de IA, acessibilidade mobile/desktop e ausência de segredo no bundle;
