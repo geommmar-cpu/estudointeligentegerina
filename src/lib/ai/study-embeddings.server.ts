@@ -68,7 +68,7 @@ async function fetchWithRetry(
   url: string,
   init: RequestInit,
   signal?: AbortSignal | undefined,
-  maxRetries = 2,
+  maxRetries = 4,
 ): Promise<Response> {
   for (let attempt = 0; ; attempt++) {
     const response = await fetch(url, { ...init, ...(signal ? { signal } : {}) });
@@ -76,7 +76,7 @@ async function fetchWithRetry(
     if (response.ok || !retryable || attempt >= maxRetries) return response;
     const retryAfter = parseRetryAfter(response.headers.get('Retry-After'));
     await response.body?.cancel();
-    const waitSeconds = Math.min(30, retryAfter ?? 2 ** (attempt + 1));
+    const waitSeconds = Math.min(60, retryAfter ?? 2 ** (attempt + 1));
     await sleepWithSignal(waitSeconds * 1000, signal);
   }
 }

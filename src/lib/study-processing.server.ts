@@ -195,7 +195,7 @@ export async function handleProcessing(request: Request) {
       maxTokens: 16384,
       effort: 'low',
       signal: request.signal,
-      maxRetries: 2,
+      maxRetries: 4,
     });
   }
 

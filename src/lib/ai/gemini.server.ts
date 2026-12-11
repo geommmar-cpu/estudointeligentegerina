@@ -196,7 +196,7 @@ export async function callGeminiStructured<S extends z.ZodTypeAny>(params: {
         payload.error?.message || `Falha na API do Gemini (${response.status})`;
       const retryable = response.status === 429 || response.status >= 500;
       if (retryable && attempt < maxRetries) {
-        const waitSeconds = Math.min(30, retryAfter ?? 2 ** (attempt + 1));
+        const waitSeconds = Math.min(60, retryAfter ?? 2 ** (attempt + 1));
         await sleepWithSignal(waitSeconds * 1000, params.signal);
         continue;
       }

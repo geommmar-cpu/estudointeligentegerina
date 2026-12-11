@@ -79,6 +79,6 @@ export async function rankStudyQuestions(
     maxTokens: 16384,
     effort: 'low',
     signal: options.signal,
-    maxRetries: 2,
+    maxRetries: 4,
   });
 }
