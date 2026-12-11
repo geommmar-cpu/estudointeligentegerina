@@ -1,19 +1,14 @@
 import { createClient } from '@supabase/supabase-js';
 import type { Database, Json } from '@/integrations/supabase/types';
 import { PDFDocument } from 'pdf-lib';
-import { createOpenAI } from '@ai-sdk/openai';
-import { streamText, Output, type ModelMessage } from 'ai';
 import { z } from 'zod';
-import { GatewayError, RateLimitError } from '@lovable.dev/ai-gateway';
 import {
-  AnthropicApiError,
-  anthropicDocumentPart,
-  callAnthropicStructured,
-  getAnthropicModel,
-  hasAnthropicApiKey,
-} from './ai/anthropic.server';
-import { createLovableAiGatewayRunIdFetch } from './ai/run-id.ts';
-import { sdkPDF } from './ai/media-parts';
+  GeminiApiError,
+  geminiDocumentPart,
+  callGeminiStructured,
+  getGeminiModel,
+  hasGeminiApiKey,
+} from './ai/gemini.server';
 import { chunkDocument } from './ai/embeddings.server';
 import {
   EmbeddingProviderError,
@@ -149,10 +144,7 @@ export async function handleProcessing(request: Request) {
 
   const url = process.env['SUPABASE_URL'];
   const key = process.env['SUPABASE_PUBLISHABLE_KEY'];
-  const lovableApiKey = process.env['LOVABLE_API_KEY']?.trim();
-  const useAnthropic = hasAnthropicApiKey();
-
-  if (!url || !key || (!useAnthropic && !lovableApiKey)) {
+  if (!url || !key || !hasGeminiApiKey()) {
     return Response.json({ error: 'A inteligência artificial ainda não está configurada.' }, { status: 401 });
   }
 
@@ -185,91 +177,26 @@ export async function handleProcessing(request: Request) {
     );
   }
 
-  const run = createLovableAiGatewayRunIdFetch(request.headers.get('X-Lovable-AIG-Run-ID') ?? undefined);
-  let terminal: ProcessingError | undefined;
-
-  async function trackedFetch(input: RequestInfo | URL, init?: RequestInit) {
-    const response = await run.fetch(input, init);
-    if (!response.ok) {
-      const payload = await response.clone().json().catch(() => ({}));
-      const message = payload.message ?? payload.error?.message ?? `Falha na IA (${response.status})`;
-      if ([401, 402, 403, 404].includes(response.status)) {
-        terminal = new ProcessingError(message, response.status);
-        if ([402, 403].includes(response.status)) {
-          await db.from('ai_access_state').upsert({ user_id: userId, blocked: true, reason: message, status: response.status });
-        }
-      }
-    }
-    return response;
-  }
-
-  const provider = lovableApiKey
-    ? createOpenAI({
-        baseURL: 'https://ai.gateway.lovable.dev/v1',
-        apiKey: lovableApiKey,
-        headers: { 'Lovable-API-Key': lovableApiKey, 'X-Lovable-AIG-SDK': 'vercel-ai-sdk' },
-        fetch: trackedFetch,
-      })
-    : null;
-
-  async function extractPageWindow(start: number, pages: number, filename: string, base64: string) {
-    const system = extractionSystemPrompt(start, pages);
-    if (useAnthropic) {
-      return callAnthropicStructured({
-        schema: extractionSchema,
-        jsonSchema: extractionJsonSchema,
-        model: getAnthropicModel('extraction'),
-        system,
-        messages: [
-          {
-            role: 'user',
-            content: [
-              anthropicDocumentPart(base64),
-              { type: 'text', text: 'Estruture as questões e as entradas do gabarito deste trecho do PDF.' },
-            ],
-          },
-        ],
-        maxTokens: 16384,
-        effort: 'low',
-        signal: request.signal,
-        maxRetries: 2,
-      });
-    }
-    if (!provider) throw new ProcessingError('A inteligência artificial ainda não está configurada.', 401);
-    const messages: ModelMessage[] = [
-      {
-        role: 'user',
-        content: [
-          { type: 'text', text: 'Estruture as questões e as entradas do gabarito deste trecho do PDF.' },
-          sdkPDF(filename, base64),
-        ],
-      },
-    ];
-    try {
-      const r = streamText({
-        model: provider.responses('openai/gpt-6.1-sol'),
-        system,
-        messages,
-        output: Output.object({ schema: extractionSchema }),
-        maxRetries: 0,
-        abortSignal: request.signal,
-        providerOptions: {
-          openai: {
-            forceReasoning: true,
-            reasoningEffort: 'low',
-            reasoningSummary: 'auto',
-            store: false,
-            include: ['reasoning.encrypted_content'],
-          },
+  async function extractPageWindow(start: number, pages: number, base64: string) {
+    return callGeminiStructured({
+      schema: extractionSchema,
+      jsonSchema: extractionJsonSchema,
+      model: getGeminiModel('extraction'),
+      system: extractionSystemPrompt(start, pages),
+      messages: [
+        {
+          role: 'user',
+          content: [
+            geminiDocumentPart(base64),
+            { type: 'text', text: 'Estruture as questões e as entradas do gabarito deste trecho do PDF.' },
+          ],
         },
-      });
-      const result = await r.output;
-      if (terminal) throw terminal;
-      return result;
-    } catch (error) {
-      if (terminal) throw terminal;
-      throw new ProcessingError(error instanceof Error ? error.message : 'A IA não retornou dados válidos.', 422);
-    }
+      ],
+      maxTokens: 16384,
+      effort: 'low',
+      signal: request.signal,
+      maxRetries: 2,
+    });
   }
 
   const encoder = new TextEncoder();
@@ -311,7 +238,7 @@ export async function handleProcessing(request: Request) {
             copied.forEach((p) => part.addPage(p));
             const base64 = await part.saveAsBase64();
 
-            const extracted = await extractPageWindow(start, pages, row.name, base64);
+            const extracted = await extractPageWindow(start, pages, base64);
             drafts.push(...extracted.questions);
             answerKeys.push(...extracted.answerKeys);
             rejected += extracted.rejected;
@@ -343,11 +270,7 @@ export async function handleProcessing(request: Request) {
             throw new ProcessingError('Importação indisponível.', 400);
           }
 
-          const hasEmbeddingProvider = Boolean(
-            process.env['GEMINI_API_KEY']?.trim() ||
-              process.env['OPENAI_API_KEY']?.trim() ||
-              lovableApiKey,
-          );
+          const hasEmbeddingProvider = hasGeminiApiKey();
           if (!hasEmbeddingProvider) {
             throw new EmbeddingProviderMissingError();
           }
@@ -444,10 +367,7 @@ export async function handleProcessing(request: Request) {
           if (!cards.data?.length) throw new ProcessingError('Selecione flashcards cadastrados.', 400);
 
           const contents = cards.data.map(studyContent);
-          const options = {
-            signal: request.signal,
-            runId: request.headers.get('X-Lovable-AIG-Run-ID') ?? crypto.randomUUID(),
-          };
+          const options = { signal: request.signal };
           send({ type: 'progress', message: 'Lendo o conteúdo dos seus flashcards' });
 
           const vectors = await embedStudyContent(contents, options);
@@ -484,9 +404,7 @@ export async function handleProcessing(request: Request) {
             try {
               ranked = await rankStudyQuestions(contents, questions, options);
             } catch (error) {
-              const isRateLimit =
-                error instanceof RateLimitError ||
-                (error instanceof AnthropicApiError && error.status === 429);
+              const isRateLimit = error instanceof GeminiApiError && error.status === 429;
               if (isRateLimit) {
                 const retryAfter = error.retryAfter;
                 if (matches.length) {
@@ -511,35 +429,18 @@ export async function handleProcessing(request: Request) {
         }
       } catch (error) {
         const message =
-          error instanceof RateLimitError
-            ? rateLimitMessage(error.retryAfter, ' Seus flashcards foram salvos.')
-            : error instanceof AnthropicApiError && error.status === 429
-              ? rateLimitMessage(error.retryAfter, '')
-              : error instanceof GatewayError
-                ? (error.recovery?.message ?? 'Não foi possível concluir a busca com IA. Seu estudo foi preservado.')
-                : error instanceof Error
-                  ? error.message
-                  : 'Não foi possível concluir o processamento.';
+          error instanceof GeminiApiError && error.status === 429
+            ? rateLimitMessage(error.retryAfter, '')
+            : error instanceof Error
+              ? error.message
+              : 'Não foi possível concluir o processamento.';
 
-        if (
-          (error instanceof GatewayError && [402, 403].includes(error.httpStatus ?? 0)) ||
-          (error instanceof AnthropicApiError && error.isAccessError)
-        ) {
-          const blockedStatus =
-            error instanceof AnthropicApiError ? error.status : (error.httpStatus ?? 403);
+        if (error instanceof GeminiApiError && error.isAccessError) {
           await db.from('ai_access_state').upsert({
             user_id: userId,
             blocked: true,
             reason: message,
-            status: blockedStatus,
-          });
-        }
-
-        if (error instanceof GatewayError) {
-          console.error('Study search gateway failure', {
-            code: error.code,
-            outcome: error.outcome,
-            ids: error.ids,
+            status: error.status,
           });
         }
 
@@ -552,16 +453,13 @@ export async function handleProcessing(request: Request) {
         }
 
         const status =
-          terminal?.status ??
-          (error instanceof AnthropicApiError
+          error instanceof GeminiApiError
             ? error.status
             : error instanceof EmbeddingProviderError
               ? error.status
-              : error instanceof GatewayError
-                ? (error.httpStatus ?? 500)
-                : error instanceof ProcessingError
-                  ? error.status
-                  : 500);
+              : error instanceof ProcessingError
+                ? error.status
+                : 500;
 
         send({ type: 'error', error: message, status });
       } finally {
@@ -574,7 +472,6 @@ export async function handleProcessing(request: Request) {
     headers: {
       'Content-Type': 'application/x-ndjson',
       'Cache-Control': 'no-store',
-      ...(run.getRunId() ? { 'X-Lovable-AIG-Run-ID': run.getRunId() ?? '' } : {}),
     },
   });
 }

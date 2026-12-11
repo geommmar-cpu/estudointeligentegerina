@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  AnthropicApiError,
-  anthropicDocumentPart,
-  callAnthropicStructured,
-} from '@/lib/ai/anthropic.server';
+  GeminiApiError,
+  geminiDocumentPart,
+  callGeminiStructured,
+  getGeminiModel,
+} from '@/lib/ai/gemini.server';
 import {
   EmbeddingProviderMissingError,
   embedStudyTexts,
@@ -14,13 +15,19 @@ import { z } from 'zod';
 
 const fetchMock = vi.fn<typeof fetch>();
 
+function geminiResponse(text: string, finishReason = 'STOP') {
+  return new Response(
+    JSON.stringify({
+      candidates: [{ finishReason, content: { parts: [{ text }] } }],
+    }),
+    { status: 200, headers: { 'Content-Type': 'application/json' } },
+  );
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   vi.stubGlobal('fetch', fetchMock);
-  vi.stubEnv('ANTHROPIC_API_KEY', 'sk-ant-test-key');
-  vi.stubEnv('GEMINI_API_KEY', '');
-  vi.stubEnv('OPENAI_API_KEY', '');
-  vi.stubEnv('LOVABLE_API_KEY', '');
+  vi.stubEnv('GEMINI_API_KEY', 'gemini-test-key');
 });
 
 afterEach(() => {
@@ -28,9 +35,9 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-describe('Adaptador Anthropic Claude', () => {
+describe('Adaptador Gemini', () => {
   it('normaliza PDFs em base64 removendo prefixo data URI', () => {
-    expect(anthropicDocumentPart('data:application/pdf;base64,JVBERi0x')).toEqual({
+    expect(geminiDocumentPart('data:application/pdf;base64,JVBERi0x')).toEqual({
       type: 'document',
       source: {
         type: 'base64',
@@ -40,15 +47,15 @@ describe('Adaptador Anthropic Claude', () => {
     });
   });
 
-  it('usa x-api-key, output_config e não envia parâmetros de sampling removidos', async () => {
+  it('usa modelo padrão gemini-2.5-flash e permite override por tarefa', () => {
+    expect(getGeminiModel('extraction')).toBe('gemini-2.5-flash');
+    vi.stubEnv('GEMINI_EXPLANATION_MODEL', 'gemini-2.5-pro');
+    expect(getGeminiModel('explanation')).toBe('gemini-2.5-pro');
+  });
+
+  it('comenta erro via generateContent com x-goog-api-key e JSON estruturado', async () => {
     fetchMock.mockResolvedValueOnce(
-      new Response(
-        JSON.stringify({
-          stop_reason: 'end_turn',
-          content: [{ type: 'text', text: JSON.stringify({ explanation: 'Gabarito B.', visual: null }) }],
-        }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } },
-      ),
+      geminiResponse(JSON.stringify({ explanation: 'Gabarito B.', visual: null })),
     );
 
     const result = await explainMistake({
@@ -65,17 +72,12 @@ describe('Adaptador Anthropic Claude', () => {
     expect(result).toEqual({ explanation: 'Gabarito B.', visual: null });
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0]!;
-    expect(url).toBe('https://api.anthropic.com/v1/messages');
-    expect(init?.headers).toMatchObject({
-      'x-api-key': 'sk-ant-test-key',
-      'anthropic-version': '2023-06-01',
-    });
+    expect(String(url)).toContain('models/gemini-2.5-flash:generateContent');
+    expect(init?.headers).toMatchObject({ 'x-goog-api-key': 'gemini-test-key' });
     const body = JSON.parse(String(init?.body));
-    expect(body.temperature).toBeUndefined();
-    expect(body.top_p).toBeUndefined();
-    expect(body.top_k).toBeUndefined();
-    expect(body.output_config.effort).toBe('low');
-    expect(body.output_config.format.type).toBe('json_schema');
+    expect(body.generationConfig.responseMimeType).toBe('application/json');
+    expect(body.generationConfig.responseSchema).toBeDefined();
+    expect(body.systemInstruction.parts[0].text).toContain('professor de concursos');
   });
 
   it('não repete chamada de comentário em erro 429 quando maxRetries=0', async () => {
@@ -97,11 +99,11 @@ describe('Adaptador Anthropic Claude', () => {
         answer: 'b',
         originalComment: null,
       }),
-    ).rejects.toBeInstanceOf(AnthropicApiError);
+    ).rejects.toBeInstanceOf(GeminiApiError);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it('classifica questões com Claude e respeita Retry-After quando retry é seguro', async () => {
+  it('classifica questões com Gemini e respeita Retry-After quando retry é seguro', async () => {
     vi.useFakeTimers();
     fetchMock
       .mockResolvedValueOnce(
@@ -110,15 +112,7 @@ describe('Adaptador Anthropic Claude', () => {
           headers: { 'Retry-After': '1' },
         }),
       )
-      .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({
-            stop_reason: 'end_turn',
-            content: [{ type: 'text', text: JSON.stringify({ matches: [] }) }],
-          }),
-          { status: 200 },
-        ),
-      );
+      .mockResolvedValueOnce(geminiResponse(JSON.stringify({ matches: [] })));
 
     const promise = rankStudyQuestions(
       [{ id: 'c1', front: 'TCP', back: 'Handshake de três vias' }],
@@ -133,19 +127,11 @@ describe('Adaptador Anthropic Claude', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it('rejeita saída incompleta ou recusada sem aceitar JSON parcial', async () => {
-    fetchMock.mockResolvedValueOnce(
-      new Response(
-        JSON.stringify({
-          stop_reason: 'max_tokens',
-          content: [{ type: 'text', text: '{"ok":true}' }],
-        }),
-        { status: 200 },
-      ),
-    );
+  it('rejeita saída incompleta (MAX_TOKENS) sem aceitar JSON parcial', async () => {
+    fetchMock.mockResolvedValueOnce(geminiResponse('{"ok":true}', 'MAX_TOKENS'));
 
     await expect(
-      callAnthropicStructured({
+      callGeminiStructured({
         schema: z.object({ ok: z.boolean() }),
         jsonSchema: {
           type: 'object',
@@ -153,23 +139,37 @@ describe('Adaptador Anthropic Claude', () => {
           required: ['ok'],
           properties: { ok: { type: 'boolean' } },
         },
-        model: 'claude-haiku-5-5',
+        model: 'gemini-2.5-flash',
         system: 'sys',
         messages: [{ role: 'user', content: 'hi' }],
       }),
     ).rejects.toThrow('incompleta');
   });
+
+  it('exige GEMINI_API_KEY para chamadas estruturadas', async () => {
+    vi.stubEnv('GEMINI_API_KEY', '');
+    await expect(
+      callGeminiStructured({
+        schema: z.object({ ok: z.boolean() }),
+        jsonSchema: { type: 'object' },
+        model: 'gemini-2.5-flash',
+        system: 'sys',
+        messages: [{ role: 'user', content: 'hi' }],
+      }),
+    ).rejects.toThrow('GEMINI_API_KEY');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
 });
 
-describe('Adaptador de embeddings (3072 dimensões)', () => {
-  it('informa erro claro quando nenhum provedor de embeddings está configurado', async () => {
+describe('Embeddings Gemini (3072 dimensões)', () => {
+  it('informa erro claro quando GEMINI_API_KEY não está configurada', async () => {
+    vi.stubEnv('GEMINI_API_KEY', '');
     await expect(embedStudyTexts(['Texto de estudo'])).rejects.toBeInstanceOf(
       EmbeddingProviderMissingError,
     );
   });
 
-  it('gera vetores de 3072 dimensões via Gemini quando GEMINI_API_KEY está configurada', async () => {
-    vi.stubEnv('GEMINI_API_KEY', 'gemini-test-key');
+  it('gera vetores de 3072 dimensões via Gemini', async () => {
     const vector = Array.from({ length: 3072 }, (_, i) => i * 0.0001);
     fetchMock.mockResolvedValueOnce(
       new Response(JSON.stringify({ embeddings: [{ values: vector }] }), { status: 200 }),

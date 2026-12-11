@@ -1,5 +1,4 @@
-import { streamResponse } from '@lovable.dev/ai-gateway';
-import { callAnthropicStructured, getAnthropicModel, hasAnthropicApiKey } from './ai/anthropic.server';
+import { callGeminiStructured, getGeminiModel } from './ai/gemini.server';
 import { explanationSchema } from './study-explanation';
 
 export const explanationInstructions = `Você é um professor de concursos. Ajude um estudante que errou a entender e fixar a solução rapidamente, em português do Brasil.
@@ -66,44 +65,14 @@ export async function explainMistake(input: {
     throw new Error('Não há um erro com gabarito confirmado para comentar.');
   }
 
-  if (hasAnthropicApiKey()) {
-    return callAnthropicStructured({
-      schema: explanationSchema,
-      jsonSchema: explanationJsonSchema,
-      model: getAnthropicModel('explanation'),
-      system: explanationInstructions,
-      messages: [{ role: 'user', content: JSON.stringify(input) }],
-      maxTokens: 2048,
-      effort: 'low',
-      maxRetries: 0,
-    });
-  }
-
-  const stream = await streamResponse(
-    {
-      model: 'openai/gpt-6.1-sol',
-      instructions: explanationInstructions,
-      input: [{ role: 'user', content: JSON.stringify(input) }],
-      reasoning: { effort: 'low', summary: 'auto' },
-      text: {
-        format: {
-          type: 'json_schema',
-          name: 'study_mistake_explanation',
-          strict: true,
-          schema: explanationJsonSchema,
-        },
-      },
-    },
-    { maxRetries: 0 },
-  );
-  let output = '';
-  let completed = false;
-  for await (const event of stream) {
-    if (event.type === 'response.output_text.delta') output += event.delta;
-    if (event.type === 'response.refusal.done') throw new Error('A IA não pôde comentar esta questão.');
-    if (event.type === 'response.incomplete') throw new Error('O comentário da IA ficou incompleto.');
-    if (event.type === 'response.completed') completed = true;
-  }
-  if (!completed) throw new Error('O comentário da IA não foi concluído.');
-  return explanationSchema.parse(JSON.parse(output));
+  return callGeminiStructured({
+    schema: explanationSchema,
+    jsonSchema: explanationJsonSchema,
+    model: getGeminiModel('explanation'),
+    system: explanationInstructions,
+    messages: [{ role: 'user', content: JSON.stringify(input) }],
+    maxTokens: 2048,
+    effort: 'low',
+    maxRetries: 0,
+  });
 }

@@ -1,5 +1,3 @@
-import { generateEmbeddings, type CallOptions } from '@lovable.dev/ai-gateway';
-
 const EXPECTED_DIMENSIONS = 3072;
 const MAX_BATCH_ITEMS = 50;
 const MAX_INPUT_BYTE_TOKENS = 7000;
@@ -20,7 +18,7 @@ export class EmbeddingProviderError extends Error {
 export class EmbeddingProviderMissingError extends EmbeddingProviderError {
   constructor() {
     super(
-      'A Anthropic/Claude não gera vetores (embeddings) de 3072 dimensões. Configure GEMINI_API_KEY ou OPENAI_API_KEY no servidor para indexar questões e buscar por flashcards.',
+      'Configure GEMINI_API_KEY no servidor para indexar questões e buscar por flashcards.',
       400,
     );
     this.name = 'EmbeddingProviderMissingError';
@@ -125,61 +123,11 @@ async function embedWithGemini(
   );
 }
 
-async function embedWithOpenAI(
-  batch: string[],
-  apiKey: string,
-  signal?: AbortSignal | undefined,
-): Promise<number[][]> {
-  const model = process.env['OPENAI_EMBEDDING_MODEL']?.trim() || 'text-embedding-3-large';
-  const response = await fetchWithRetry(
-    'https://api.openai.com/v1/embeddings',
-    {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        model,
-        input: batch,
-        dimensions: EXPECTED_DIMENSIONS,
-      }),
-    },
-    signal,
-  );
-  if (!response.ok) {
-    const payload = (await response.json().catch(() => ({}))) as { error?: { message?: string } };
-    throw new EmbeddingProviderError(
-      payload.error?.message || 'Não foi possível criar os vetores com OpenAI.',
-      response.status,
-      parseRetryAfter(response.headers.get('Retry-After')),
-    );
-  }
-  const result = (await response.json()) as {
-    data?: Array<{ index: number; embedding: unknown[] }>;
-  };
-  const ordered = batch.map((_, index) => result.data?.find((item) => item.index === index)?.embedding);
-  return validateVectors(ordered, batch.length);
-}
-
-async function embedWithLovableGateway(
-  batch: string[],
-  options?: CallOptions | undefined,
-): Promise<number[][]> {
-  const result = await generateEmbeddings(
-    { model: 'google/gemini-embedding-2', input: batch },
-    options,
-  );
-  const ordered = batch.map((_, index) => result.data.find((item) => item.index === index)?.embedding);
-  return validateVectors(ordered, batch.length);
-}
-
 export async function embedStudyTexts(
   texts: string[],
   options?: {
     purpose?: 'document' | 'query' | undefined;
     signal?: AbortSignal | undefined;
-    gatewayOptions?: CallOptions | undefined;
   },
 ): Promise<number[][]> {
   for (const text of texts) {
@@ -189,10 +137,7 @@ export async function embedStudyTexts(
   }
 
   const geminiKey = process.env['GEMINI_API_KEY']?.trim();
-  const openAiKey = process.env['OPENAI_API_KEY']?.trim();
-  const lovableKey = process.env['LOVABLE_API_KEY']?.trim();
-
-  if (!geminiKey && !openAiKey && !lovableKey) {
+  if (!geminiKey) {
     throw new EmbeddingProviderMissingError();
   }
 
@@ -200,13 +145,7 @@ export async function embedStudyTexts(
   const vectors: number[][] = [];
   for (let from = 0; from < texts.length; from += MAX_BATCH_ITEMS) {
     const batch = texts.slice(from, from + MAX_BATCH_ITEMS);
-    if (geminiKey) {
-      vectors.push(...(await embedWithGemini(batch, geminiKey, purpose, options?.signal)));
-    } else if (openAiKey) {
-      vectors.push(...(await embedWithOpenAI(batch, openAiKey, options?.signal)));
-    } else {
-      vectors.push(...(await embedWithLovableGateway(batch, options?.gatewayOptions)));
-    }
+    vectors.push(...(await embedWithGemini(batch, geminiKey, purpose, options?.signal)));
   }
   return vectors;
 }

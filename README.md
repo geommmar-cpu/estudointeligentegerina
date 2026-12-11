@@ -1,6 +1,6 @@
 # Estuda Inteligente
 
-Plataforma pessoal de estudos para concursos públicos, em React 19 + TypeScript, TanStack Start/Router/Query, Tailwind CSS v4, Supabase (autenticação, PostgreSQL com pgvector e Storage privado) e gateway de IA do Lovable. Os cadernos já implementados, as garantias de gabarito e a lista de funcionalidades estão em `roadmap.md`; as regras de arquitetura e segurança estão em `AGENTS.md`.
+Plataforma pessoal de estudos para concursos públicos, em React 19 + TypeScript, TanStack Start/Router/Query, Tailwind CSS v4, Supabase (autenticação, PostgreSQL com pgvector e Storage privado) e IA do Google Gemini (extração, busca, explicações e embeddings). Os cadernos já implementados, as garantias de gabarito e a lista de funcionalidades estão em `roadmap.md`; as regras de arquitetura e segurança estão em `AGENTS.md`.
 
 ## O que já está no código
 
@@ -20,7 +20,7 @@ Isto **não** significa que a migração está concluída em um ambiente novo. C
 - PostgreSQL com extensão `vector`, Supabase Auth e Storage compatíveis; ou Lovable Cloud conectado.
 - Projeto Lovable Cloud / Supabase com migrações aplicadas e bucket privado `study-pdfs`.
 - Chave pública **publishable** do Supabase; nunca chave `service_role` no navegador.
-- `LOVABLE_API_KEY` somente no servidor para recursos de IA. Em Lovable Cloud ela é gerenciada pela plataforma; não coloque segredo em `.env` versionado.
+- `GEMINI_API_KEY` somente no servidor para todos os recursos de IA (extração de PDF, ranking semântico, explicações e embeddings de 3072 dimensões); não coloque segredo em `.env` versionado.
 
 ## Instalação local
 
@@ -45,7 +45,7 @@ Veja `.env.example`. Resumo:
 | `SUPABASE_URL`                                         | servidor                | sim                                                              | servidor Supabase e funções protegidas                          |
 | `SUPABASE_PUBLISHABLE_KEY`                             | servidor                | sim                                                              | cliente servidor sob permissões do usuário                      |
 | `SUPABASE_SERVICE_ROLE_KEY`                            | servidor                | sim neste código para leitura server-only de `question_keys`     | cliente privilegiado; nunca `VITE_*`, nunca browser, nunca logs |
-| `LOVABLE_API_KEY`                                      | servidor                | sim para `/api/study`, extração, busca, embeddings e explicações | gateway de IA do Lovable                                        |
+| `GEMINI_API_KEY`                                       | servidor                | sim para `/api/study`, extração, busca, embeddings e explicações | Google Gemini (modelos `GEMINI_*_MODEL` opcionais)              |
 | `LOVABLE_DB_MIGRATION_URL`                             | servidor/local migração | só para Drizzle em banco próprio                                 | não usar em produção sem backup e autorização                   |
 | `LOVABLE_CRON_SECRET` / `LOVABLE_CRON_SECRET_PREVIOUS` | servidor                | opcional quando usar `authenticateCronRequest`                   | segredo Bearer para cron                                        |
 
@@ -69,7 +69,7 @@ Veja `.env.example`. Resumo:
 bun run dev
 ```
 
-Abra a URL impressa pelo Vite no terminal; não assuma porta fixa. Sem Supabase válido, a aplicação pode abrir mas autenticação, dados e `/api/study` falham. `/api/study` exige Bearer token de sessão, origem compatível, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` e `LOVABLE_API_KEY`.
+Abra a URL impressa pelo Vite no terminal; não assuma porta fixa. Sem Supabase válido, a aplicação pode abrir mas autenticação, dados e `/api/study` falham. `/api/study` exige Bearer token de sessão, origem compatível, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` e `GEMINI_API_KEY`.
 
 Fluxo mínimo após configurar: entrar, criar flashcard, importar PDF, revisar, confirmar, buscar, responder, ver correção e, em resposta errada com gabarito, gerar comentário. Não use conta real para testes destrutivos; não crie tentativas de teste em produção.
 
@@ -92,7 +92,7 @@ Build gera `.output`; target atual é **Cloudflare Worker / Nitro `cloudflare-mo
 Código marcado no roadmap como concluído não valida dados reais neste pacote. Ainda é necessário:
 
 - credenciais reais, projeto Supabase/Lovable conectado, bucket e schema confirmados;
-- `LOVABLE_API_KEY` e modelos realmente disponíveis no gateway, sem inventar nomes/dimensões;
+- `GEMINI_API_KEY` válida e modelos Gemini realmente disponíveis para a chave, sem inventar nomes/dimensões;
 - backup validado e restauração isolada de tabelas, vetores, gabaritos, PDFs, contas e storage antes de apontar produção;
 - verificação manual login/recuperação, isolamento entre dois usuários, PDF real, questão entre páginas, gabarito no final, questão anulada, retomada sem duplicatas, falha de IA, acessibilidade mobile/desktop e ausência de segredo no bundle;
 - testes/produção no target escolhido; deploy não é executado por este pacote;
