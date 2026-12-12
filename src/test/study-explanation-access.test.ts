@@ -45,9 +45,29 @@ describe('Acesso ao comentário de uma tentativa', () => {
     mocks.query.single.mockResolvedValueOnce({ data: { question_id: 'question-owner', chosen: 'a', correct: false }, error: null })
       .mockResolvedValueOnce({ data: { statement: 'Quantas camadas tem o OSI?', alternatives: [{ label: 'a', text: 'Quatro' }, { label: 'b', text: 'Sete' }] }, error: null })
       .mockResolvedValueOnce({ data: { answer: 'b', comment: null }, error: null });
-    expect(await call()).toEqual({ explanation: 'Explicação confirmada.', visual: null, error: null });
+    expect(await call()).toEqual({ explanation: 'Explicação confirmada.', visual: null, error: null, cached: false });
     expect(mocks.query.eq).toHaveBeenCalledWith('question_id', 'question-owner');
     expect(mocks.explain).toHaveBeenCalledWith({ statement: 'Quantas camadas tem o OSI?', alternatives: [{ label: 'a', text: 'Quatro' }, { label: 'b', text: 'Sete' }], chosen: 'a', answer: 'b', originalComment: null });
+    expect(mocks.admin.from).toHaveBeenCalledWith('question_explanations');
+    expect(mocks.query.upsert).toHaveBeenCalledWith(expect.objectContaining({ question_id: 'question-owner', chosen: 'a', user_id: 'owner', explanation: 'Explicação confirmada.', visual: null, source_attempt_id: 'attempt-owner' }), { onConflict: 'question_id,chosen' });
+  });
+  it('reaproveita explicação salva sem chamar a IA nem ler o gabarito', async () => {
+    const visual = { kind: 'sequence', title: 'Passos', items: [{ label: 'SYN', detail: 'início' }, { label: 'ACK', detail: 'confirma' }] };
+    mocks.query.single.mockResolvedValueOnce({ data: { question_id: 'question-owner', chosen: 'a', correct: false }, error: null })
+      .mockResolvedValueOnce({ data: { statement: 'Quantas camadas tem o OSI?', alternatives: [{ label: 'a', text: 'Quatro' }, { label: 'b', text: 'Sete' }] }, error: null });
+    mocks.query.maybeSingle.mockResolvedValueOnce({ data: { explanation: 'Explicação salva.', visual }, error: null });
+    expect(await call()).toEqual({ explanation: 'Explicação salva.', visual, error: null, cached: true });
+    expect(mocks.query.eq).toHaveBeenCalledWith('chosen', 'a');
+    expect(mocks.explain).not.toHaveBeenCalled();
+    expect(mocks.admin.from).not.toHaveBeenCalledWith('question_keys');
     expect(mocks.query.upsert).not.toHaveBeenCalled();
+  });
+  it('gera mesmo se a leitura do cache falhar (tabela ainda não migrada)', async () => {
+    mocks.query.single.mockResolvedValueOnce({ data: { question_id: 'question-owner', chosen: 'a', correct: false }, error: null })
+      .mockResolvedValueOnce({ data: { statement: 'Quantas camadas tem o OSI?', alternatives: [{ label: 'a', text: 'Quatro' }, { label: 'b', text: 'Sete' }] }, error: null })
+      .mockResolvedValueOnce({ data: { answer: 'b', comment: null }, error: null });
+    mocks.query.maybeSingle.mockResolvedValueOnce({ data: null, error: { message: 'relation "question_explanations" does not exist' } });
+    expect(await call()).toEqual({ explanation: 'Explicação confirmada.', visual: null, error: null, cached: false });
+    expect(mocks.explain).toHaveBeenCalledTimes(1);
   });
 });

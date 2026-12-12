@@ -218,6 +218,57 @@ export type Database = {
           },
         ]
       }
+      question_explanations: {
+        Row: {
+          chosen: string
+          created_at: string
+          explanation: string
+          id: string
+          question_id: string
+          source_attempt_id: string | null
+          updated_at: string
+          user_id: string
+          visual: Json | null
+        }
+        Insert: {
+          chosen: string
+          created_at?: string
+          explanation: string
+          id?: string
+          question_id: string
+          source_attempt_id?: string | null
+          updated_at?: string
+          user_id?: string
+          visual?: Json | null
+        }
+        Update: {
+          chosen?: string
+          created_at?: string
+          explanation?: string
+          id?: string
+          question_id?: string
+          source_attempt_id?: string | null
+          updated_at?: string
+          user_id?: string
+          visual?: Json | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "question_explanations_question_id_fkey"
+            columns: ["question_id"]
+            isOneToOne: false
+            referencedRelation: "questions"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "question_explanations_source_attempt_id_fkey"
+            columns: ["source_attempt_id"]
+            isOneToOne: false
+            referencedRelation: "attempts"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       question_vectors: {
         Row: {
           content: string

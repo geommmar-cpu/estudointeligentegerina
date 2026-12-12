@@ -6,7 +6,7 @@ import type { StudyVisual } from '@/lib/study-explanation';
 import { ExplanationVisual } from './explanation-visual';
 import { ExplanationComment } from './explanation-comment';
 
-export type QuestionResult = { id: string; correct: boolean | null; answer: string | null; comment: string | null; explanation?: string | null; visual?: StudyVisual | null; explanationLoading?: boolean; explanationError?: string | null };
+export type QuestionResult = { id: string; correct: boolean | null; answer: string | null; comment: string | null; explanation?: string | null; visual?: StudyVisual | null; explanationLoading?: boolean; explanationError?: string | null; explanationCached?: boolean };
 type Props = {
   question: Question;
   position: number;
@@ -73,7 +73,7 @@ export function QuestionPlayer({ question: q, position, total, chosen, result, b
       {result.answer && <p>Alternativa correta: <strong>{result.answer}</strong>{result.correct === false && <>. Você escolheu <strong>{chosen}</strong>. A questão foi mantida no seu caderno de erros.</>}</p>}
       {result.comment && <p><strong>Comentário do arquivo original:</strong> {result.comment}</p>}
       {result.correct === false && <div className="mt-4" aria-busy={result.explanationLoading}>
-        <h3>Comentário da IA</h3>
+        <h3>Comentário da IA{result.explanationCached ? ' (salvo)' : ''}</h3>
         {result.explanationLoading ? <p className="text-muted-foreground">Preparando a explicação da solução...</p>
           : result.explanation ? <ExplanationComment text={result.explanation} visual={result.visual ?? null} />
           : <p className="text-muted-foreground">{result.explanationError || 'Comentário da IA indisponível.'}</p>}
