@@ -277,3 +277,6 @@ h2, h3 { font-weight: 600; }
 .solve-layout .solve-actions .text-xs { min-width: 0; }
 @media (max-width: 640px) { .player-top, .solve-layout .question-header, .solve-layout .question-statement, .solve-layout .alternatives, .solve-layout .solve-actions { padding-inline: 16px; } .solve-layout .answer-result { margin-inline: 16px; } }
 .import-progress{margin-top:10px;max-width:420px;}
+.flashcard.flipped{border-color:var(--success);background:var(--success-soft);}
+.flashcard-answer{border-left:3px solid var(--success);padding-left:12px;margin-top:10px;}
+.flashcard-answer h3{margin-top:6px;}
