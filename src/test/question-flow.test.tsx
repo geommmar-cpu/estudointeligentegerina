@@ -4,9 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
 import type { Question } from '@/lib/study';
 
-const mocks = vi.hoisted(() => ({ explain: vi.fn(), answer: vi.fn(), save: vi.fn(), update: vi.fn(), pdf: vi.fn(), read: vi.fn() }));
+const mocks = vi.hoisted(() => ({ explain: vi.fn(), answer: vi.fn(), save: vi.fn(), update: vi.fn(), pdf: vi.fn(), read: vi.fn(), listHits: vi.fn() }));
 vi.mock('@tanstack/react-start', () => ({ useServerFn: (fn: unknown) => fn }));
-vi.mock('@/lib/study.functions', () => ({ answerQuestion: mocks.answer, saveCards: mocks.save, updateQuestion: mocks.update, pdfLink: mocks.pdf }));
+vi.mock('@/lib/study.functions', () => ({ answerQuestion: mocks.answer, saveCards: mocks.save, updateQuestion: mocks.update, pdfLink: mocks.pdf, listFlashcardHits: mocks.listHits }));
 vi.mock('@/lib/study-explanation.functions', () => ({ explainAttempt: mocks.explain }));
 vi.mock('@/components/study/data', () => ({ useStudy: mocks.read }));
 vi.mock('@/components/study/shell', () => ({
@@ -34,6 +34,7 @@ beforeEach(() => {
   mocks.explain.mockResolvedValue({ explanation: 'O modelo OSI tem sete camadas; o TCP/IP estendido tem cinco. A alternativa A inverte as quantidades.', error: null });
   mocks.read.mockReturnValue({ user: { id: 'test-only' }, data: { questions: [first, second], cards: [], imports: [], attempts: [], notebook: [] } });
   mocks.answer.mockResolvedValue({ id: 'attempt-test', correct: true, answer: 'C', comment: null });
+  mocks.listHits.mockResolvedValue({ hits: [{ id: 'q2', level: 'Direta', score: 90, reason: 'Cobra o conteúdo do flashcard.' }] });
 });
 afterEach(cleanup);
 
@@ -84,6 +85,15 @@ describe('Uma questão por vez', () => {
     expect(screen.getByText(second.statement)).toBeInTheDocument();
     fireEvent.keyDown(document.body, { key: 'ArrowLeft' });
     expect(screen.getByText(first.statement)).toBeInTheDocument();
+    expect(mocks.answer).not.toHaveBeenCalled();
+  });
+  it('mostra questões já encontradas em buscas anteriores pelo histórico', async () => {
+    open();
+    fireEvent.click(screen.getByRole('button', { name: /Busca com flashcards/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Ver já encontradas/ }));
+    await waitFor(() => expect(mocks.listHits).toHaveBeenCalled());
+    expect(screen.getByText(second.statement)).toBeInTheDocument();
+    expect(screen.getByText(/Direta · 90%/)).toBeInTheDocument();
     expect(mocks.answer).not.toHaveBeenCalled();
   });
   it('continua após uma sessão isolada quando outras questões compatíveis estão disponíveis', async () => {

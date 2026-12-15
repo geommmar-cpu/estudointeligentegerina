@@ -99,6 +99,44 @@ export type Database = {
           },
         ]
       }
+      flashcard_search_hits: {
+        Row: {
+          created_at: string
+          id: string
+          level: string
+          question_id: string
+          reason: string
+          score: number
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          level: string
+          question_id: string
+          reason?: string
+          score?: number
+          user_id?: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          level?: string
+          question_id?: string
+          reason?: string
+          score?: number
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "flashcard_search_hits_question_id_fkey"
+            columns: ["question_id"]
+            isOneToOne: false
+            referencedRelation: "questions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       flashcards: {
         Row: {
           analysis: Json | null

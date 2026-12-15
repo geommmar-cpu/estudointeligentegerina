@@ -402,6 +402,14 @@ export async function handleProcessing(request: Request) {
           }
           for (const id of lexicalCandidateIds(contents, lexicalDocs, Math.max(80, data.count * 2))) candidateIds.add(id);
 
+          // Questões já encontradas em buscas anteriores não repetem (ficam no histórico).
+          const seenHits = await db.from('flashcard_search_hits').select('question_id').eq('user_id', userId);
+          if (!seenHits.error) {
+            let excluded = 0;
+            for (const hit of seenHits.data) if (candidateIds.delete(hit.question_id)) excluded++;
+            if (excluded) send({ type: 'progress', message: `${excluded} questões já encontradas antes foram omitidas desta busca.` });
+          }
+
           const ids = Array.from(candidateIds);
           let matches: Match[] = [];
           for (let from = 0; from < ids.length; from += 20) {
@@ -445,6 +453,14 @@ export async function handleProcessing(request: Request) {
           }
 
           matches = matches.sort((a, b) => b.score - a.score).slice(0, data.count);
+          if (matches.length) {
+            try {
+              await db.from('flashcard_search_hits').upsert(
+                matches.map((m) => ({ user_id: userId, question_id: m.id, level: m.level, score: m.score, reason: m.reason })),
+                { onConflict: 'user_id,question_id' },
+              );
+            } catch { /* histórico é best-effort (tabela pode ainda não ter sido migrada) */ }
+          }
           send({ type: 'done', matches });
         }
       } catch (error) {
