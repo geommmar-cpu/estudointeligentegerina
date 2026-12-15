@@ -283,3 +283,6 @@ h2, h3 { font-weight: 600; }
 .brand-mark-symbol{width:27px;height:27px;display:block}
 .brand-name{letter-spacing:.16em}
 .brand-name span{letter-spacing:.08em}
+.brand-logo-img{width:44px;height:44px;display:block}
+.auth-logo{width:190px;max-width:72%;height:auto;display:block;margin:0 auto 18px}
+.auth-logo-icon{width:62px;height:62px;display:block;margin:0 auto 14px}
