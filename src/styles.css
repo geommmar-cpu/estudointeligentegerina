@@ -280,3 +280,6 @@ h2, h3 { font-weight: 600; }
 .flashcard.flipped{border-color:var(--success);background:var(--success-soft);}
 .flashcard-answer{border-left:3px solid var(--success);padding-left:12px;margin-top:10px;}
 .flashcard-answer h3{margin-top:6px;}
+.brand-mark-symbol{width:27px;height:27px;display:block}
+.brand-name{letter-spacing:.16em}
+.brand-name span{letter-spacing:.08em}

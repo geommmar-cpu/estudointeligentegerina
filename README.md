@@ -1,4 +1,6 @@
-# Estuda Inteligente
+# GERINA
+
+> Estuda Inteligente — sua plataforma de estudos para concursos.
 
 Plataforma pessoal de estudos para concursos públicos, em React 19 + TypeScript, TanStack Start/Router/Query, Tailwind CSS v4, Supabase (autenticação, PostgreSQL com pgvector e Storage privado) e IA do Google Gemini (extração, busca, explicações e embeddings). Os cadernos já implementados, as garantias de gabarito e a lista de funcionalidades estão em `roadmap.md`; as regras de arquitetura e segurança estão em `AGENTS.md`.
 
