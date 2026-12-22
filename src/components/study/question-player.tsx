@@ -65,7 +65,7 @@ export function QuestionPlayer({ question: q, position, total, chosen, result, b
         const duplicated = a.label.trim().toLowerCase() === a.text.trim().toLowerCase();
         return <Button key={a.label} variant="outline" aria-pressed={chosen === a.label} disabled={!!result || busy}
           className={`alternative ${duplicated ? 'binary' : ''} ${chosen === a.label ? 'selected' : ''} ${result?.answer === a.label ? 'correct' : ''} ${result?.correct === false && chosen === a.label ? 'incorrect' : ''}`}
-          onClick={() => onChoose(a.label)}>{!duplicated && <span className="letter">{a.label}</span>}<span className="min-w-0 break-words">{a.text}</span></Button>;
+          onClick={() => onChoose(a.label)}>{!duplicated && <span className="letter">{a.label}</span>}<span className="min-w-0 whitespace-pre-wrap break-words">{a.text}</span></Button>;
       })}
     </div>
     {result && <div className={`answer-result readable-result ${result.correct === false ? 'wrong' : ''}`} role="status">
